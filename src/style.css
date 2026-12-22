@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { font-family: ui-sans-system, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #ece9e2; color: #1c1917; }
+button, input { font-family: inherit; }
