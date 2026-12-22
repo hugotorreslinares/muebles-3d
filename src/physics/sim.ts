@@ -263,7 +263,7 @@ export class PhysicsSim {
         f.prev[i].copy(p)
         p.addScaledVector(v, h)
       }
-      for (let it = 0; it < 2; it++) {
+      for (let it = 0; it < 3; it++) {
         for (const dlt of f.deltas) dlt.set(0, 0, 0)
         const grid = this.buildHash(f.pos, f.spacing)
         for (let i = 0; i < f.pos.length; i++) {
@@ -279,8 +279,8 @@ export class PhysicsSim {
               if (d < 1e-4 || d >= f.spacing * 1.7) continue
               const ux = ddx / d, uy = ddy / d, uz = ddz / d
               let push = 0
-              if (d < rest) push = (rest - d) * 0.14
-              else push = -(d - rest) * 0.015 * (1 + f.visc * 2)
+              if (d < rest) push = (rest - d) * 0.45
+              else push = -(d - rest) * 0.004 * (1 + f.visc * 2)
               da.x -= ux * push; da.y -= uy * push; da.z -= uz * push
               const db = f.deltas[j]
               db.x += ux * push; db.y += uy * push; db.z += uz * push
