@@ -198,6 +198,7 @@ function updatePushTarget(e: PointerEvent) {
   if (raycaster.ray.intersectPlane(clothGrabbing ? grabPlane : pushPlane, pt)) pushTarget.copy(pt)
 }
 function onPointerDown(e: PointerEvent) {
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
   downX = e.clientX; downY = e.clientY; downT = performance.now()
   if (sim) {
     const id = pickPieceAt(e)

@@ -5,7 +5,7 @@ import { dimsLabel, TYPE_LABELS, isCloth } from '../model'
 const store = useEditorStore()
 const ungrouped = computed(() => store.pieces.filter(p => !p.groupId))
 const childrenOf = (gid: string) => store.pieces.filter(p => p.groupId === gid)
-function rowClick(id: string, e: MouseEvent) { store.select(id, e.ctrlKey || e.metaKey || e.shiftKey) }
+function rowClick(id: string, e: MouseEvent) { ;(document.activeElement as HTMLElement | null)?.blur?.(); store.select(id, e.ctrlKey || e.metaKey || e.shiftKey) }
 function isSel(id: string) { return store.selectedIds.includes(id) }
 </script>
 <template>

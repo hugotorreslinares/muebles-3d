@@ -116,7 +116,8 @@ function onParams() { const p = piece.value; if (p?.telaShape) p.telaShape = nul
       <ul class="tips">
         <li><b>1 / 2 / 3</b> mover, rotar, escalar grupo</li>
         <li><b>Ctrl+Z / Ctrl+Y</b> deshacer / rehacer</li>
-        <li><b>Ctrl+D</b> duplicar · <b>Supr</b> eliminar</li>
+        <li><b>Supr / Retroceso / X</b> eliminar selección (mesa incluida)</li>
+        <li><b>Ctrl+D</b> duplicar</li>
         <li>Arrastrar gizmo mueve con snap de 1 cm</li>
       </ul>
       <p class="hint">{{ store.pieces.length }} piezas · {{ store.groups.length }} grupos<br/>Unidades en cm. STL se exporta en mm.</p>

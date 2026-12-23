@@ -51,12 +51,13 @@ const modes = [
   { id: 'scale' as const, label: 'Escalar grupo', key: '3' },
 ]
 function onKey(e: KeyboardEvent) {
-  const t = e.target as HTMLElement
-  if (t && ['INPUT','TEXTAREA','SELECT'].includes(t.tagName)) return
+  const t = e.target as HTMLElement | null
+  const typing = !!t && (t.tagName === 'TEXTAREA' || t.isContentEditable || (t.tagName === 'INPUT' && ['text','search','url','tel','password','email','number'].includes((t as HTMLInputElement).type)))
+  if (typing) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? store.redo() : store.undo() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); store.duplicateSelection() }
-  else if (e.key === 'Delete' || e.key === 'Backspace') store.removeSelection()
+  else if (e.key === 'Delete' || e.key === 'Backspace' || (e.key.toLowerCase() === 'x' && !e.ctrlKey && !e.metaKey && !e.altKey)) { e.preventDefault(); store.removeSelection() }
   else if (e.key === 'Escape') store.select(null)
   else if (e.key === '1') store.mode = 'translate'
   else if (e.key === '2') store.mode = 'rotate'
