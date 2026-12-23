@@ -69,7 +69,7 @@ export function clothDims(p: Piece): { w: number; h: number } {
 export function clothGrid(p: Piece): { nx: number; ny: number } {
   const { w, h } = clothDims(p)
   const cl = (n: number) => Math.min(41, Math.max(5, n))
-  return { nx: cl(Math.round(w / 10) + 1), ny: cl(Math.round(h / 10) + 1) }
+  return { nx: cl(Math.round(w / 6) + 1), ny: cl(Math.round(h / 6) + 1) }
 }
 export function telaGeometry(shape: TelaShape): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry()

@@ -39,10 +39,10 @@ interface Cloth {
   constraints: [number, number, number][]
 }
 interface Collider { center: THREE.Vector3; quat: THREE.Quaternion; invQuat: THREE.Quaternion; half: THREE.Vector3 }
-const _tmpV = new THREE.Vector3(), _la = new THREE.Vector3(), _lb = new THREE.Vector3(), _lc = new THREE.Vector3(), _grabV = new THREE.Vector3()
+const _tmpV = new THREE.Vector3(), _la = new THREE.Vector3(), _lb = new THREE.Vector3(), _lc = new THREE.Vector3(), _grabV = new THREE.Vector3(), _tmpMid = new THREE.Vector3(), _tmpDelta = new THREE.Vector3()
 const _sa = [0,0,0], _sb = [0,0,0], _sh = [0,0,0]
 
-const PARTICLE_R = 1.4
+const PARTICLE_R = 1.6
 
 export class PhysicsSim {
   world: CANNON.World
@@ -265,7 +265,14 @@ export class PhysicsSim {
       }
       if (fg >= 10) this.fluidAcc = 0
     }
-    if (this.cloths.length > 1) this.collideClothPairs()
+    if (this.cloths.length > 1) {
+      this.collideClothPairs()
+      for (const c of this.cloths) {
+        this.collideCloth(c)
+        this.collideClothEdges(c)
+        for (let i = 0; i < c.pos.length; i++) if (!c.pinned[i]) this.sweptPoint(c.startPos[i], c.pos[i], PARTICLE_R)
+      }
+    }
   }
 
   private buildHash(pos: THREE.Vector3[], cell: number) {
@@ -394,14 +401,20 @@ export class PhysicsSim {
         if (c.pinned[i]) continue
         const p = c.pos[i], pr = c.prev[i]
         const ge = this.grab && this.grab.clothId === c.id ? this.grab.map.get(i) : undefined
-        if (ge && this.grab) { pr.copy(p); _grabV.copy(this.grab.target).add(ge.offset); p.lerp(_grabV, ge.weight); continue }
+        if (ge && this.grab) {
+          pr.copy(p)
+          _grabV.copy(this.grab.target).add(ge.offset).sub(p)
+          const gl = _grabV.length()
+          if (gl > 1e-6) p.addScaledVector(_grabV, Math.min(ge.weight, 1.2 / gl))
+          continue
+        }
         let vx = (p.x - pr.x) * 0.99, vy = (p.y - pr.y) * 0.99, vz = (p.z - pr.z) * 0.99
         const spd = Math.hypot(vx, vy, vz), maxStepCm = 650 * h
         if (spd > maxStepCm) { const sc = maxStepCm / spd; vx *= sc; vy *= sc; vz *= sc }
         pr.copy(p)
         p.x += vx; p.y += vy + g; p.z += vz
       }
-      for (let it = 0; it < 2; it++) {
+      for (let it = 0; it < 4; it++) {
         for (const [a, b, rest] of c.constraints) {
           const pa = c.pos[a], pb = c.pos[b]
           const dx = pb.x - pa.x, dy = pb.y - pa.y, dz = pb.z - pa.z
@@ -413,8 +426,39 @@ export class PhysicsSim {
           pb.x -= dx * diff * 2 * (wb / ws) * 0.5; pb.y -= dy * diff * 2 * (wb / ws) * 0.5; pb.z -= dz * diff * 2 * (wb / ws) * 0.5
         }
         this.collideCloth(c)
+        this.collideClothEdges(c)
       }
       for (let i = 0; i < c.pos.length; i++) if (!c.pinned[i]) this.sweptPoint(c.startPos[i], c.pos[i], PARTICLE_R)
+    }
+  }
+  // El punto medio de cada arista tampoco puede atravesar solidos (evita que la tela corte esquinas)
+  private collideClothEdges(c: Cloth) {
+    for (const [a, b] of c.constraints) {
+      const gap = Math.abs(b - a)
+      if (gap !== 1 && gap !== c.nx) continue
+      const wa = c.pinned[a] ? 0 : 1, wb = c.pinned[b] ? 0 : 1, ws = wa + wb
+      if (!ws) continue
+      const pa = c.pos[a], pb = c.pos[b]
+      _tmpMid.copy(pa).add(pb).multiplyScalar(0.5)
+      if (_tmpMid.y < PARTICLE_R) {
+        const lift = PARTICLE_R - _tmpMid.y
+        if (wa) pa.y += lift * 2 * (wa / ws); if (wb) pb.y += lift * 2 * (wb / ws)
+        continue
+      }
+      for (const { col } of this.colliders) {
+        _tmpV.copy(_tmpMid).sub(col.center).applyQuaternion(col.invQuat)
+        const hx = col.half.x + PARTICLE_R, hy = col.half.y + PARTICLE_R, hz = col.half.z + PARTICLE_R
+        if (Math.abs(_tmpV.x) >= hx || Math.abs(_tmpV.y) >= hy || Math.abs(_tmpV.z) >= hz) continue
+        const px = hx - Math.abs(_tmpV.x), py = hy - Math.abs(_tmpV.y), pz = hz - Math.abs(_tmpV.z)
+        _tmpDelta.set(0, 0, 0)
+        if (px <= py && px <= pz) _tmpDelta.x = Math.sign(_tmpV.x || 1) * (px + 0.02)
+        else if (py <= pz) _tmpDelta.y = Math.sign(_tmpV.y || 1) * (py + 0.02)
+        else _tmpDelta.z = Math.sign(_tmpV.z || 1) * (pz + 0.02)
+        _tmpDelta.applyQuaternion(col.quat)
+        if (wa) pa.addScaledVector(_tmpDelta, 2 * wa / ws)
+        if (wb) pb.addScaledVector(_tmpDelta, 2 * wb / ws)
+        break
+      }
     }
   }
   private collideClothPairs() {
