@@ -77,7 +77,7 @@ watch(() => [store.pieces, store.groups], () => { clearTimeout(saveTimer); saveT
         <label class="grav" title="Gravedad global (m/s²). Tierra 9.8 · Luna 1.6 · 0 = ingravidez. Aplica en vivo a sólidos, tela y fluido.">
           <input type="range" min="0" max="25" step="0.1" v-model.number="store.gravity" /> {{ store.gravity.toFixed(1) }} m/s²
         </label>
-        <button class="tbtn" :class="{ on: store.simulating }" @click="store.simulating = !store.simulating" title="Sólidos caen/colisionan (cannon-es). Telas se deforman y drapean sobre sólidos y suelo. Detener aplica el resultado.">{{ store.simulating ? '⏹ Detener sim' : '▶ Simular física' }}</button>
+        <button class="tbtn" :class="{ on: store.simulating }" @click="store.simulating = !store.simulating" title="Sólidos caen/colisionan (cannon-es). Telas se deforman y drapean sobre sólidos y suelo. Detener aplica el resultado. Arrastra una pieza sólida para empujarla/lanzarla; jala la tela durante la simulación.">{{ store.simulating ? '⏹ Detener sim' : '▶ Simular física' }}</button>
         <button v-if="store.simulating" class="tbtn" @click="store.restartSim()" title="Reiniciar simulación desde la escena editada">↺ Reiniciar</button>
         <button class="tbtn" :disabled="store.historyIndex<=0" @click="store.undo()" title="Ctrl+Z">↶</button>
         <button class="tbtn" :disabled="store.historyIndex>=store.history.length-1" @click="store.redo()" title="Ctrl+Y">↷</button>

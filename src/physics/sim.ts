@@ -35,11 +35,12 @@ export interface ClothInput {
 }
 interface Cloth {
   id: string; nx: number; ny: number
-  pos: THREE.Vector3[]; prev: THREE.Vector3[]; pinned: boolean[]
+  pos: THREE.Vector3[]; prev: THREE.Vector3[]; startPos: THREE.Vector3[]; pinned: boolean[]
   constraints: [number, number, number][]
 }
 interface Collider { center: THREE.Vector3; quat: THREE.Quaternion; invQuat: THREE.Quaternion; half: THREE.Vector3 }
-const _tmpV = new THREE.Vector3()
+const _tmpV = new THREE.Vector3(), _la = new THREE.Vector3(), _lb = new THREE.Vector3(), _lc = new THREE.Vector3(), _grabV = new THREE.Vector3()
+const _sa = [0,0,0], _sb = [0,0,0], _sh = [0,0,0]
 
 const PARTICLE_R = 1.4
 
@@ -143,7 +144,7 @@ export class PhysicsSim {
           constraints.push([at(i+1,j), at(i,j+1), pos[at(i+1,j)].distanceTo(pos[at(i,j+1)])])
         }
       }
-      this.cloths.push({ id: ci.id, nx: ci.nx, ny: ci.ny, pos, prev, pinned, constraints })
+      this.cloths.push({ id: ci.id, nx: ci.nx, ny: ci.ny, pos, prev, startPos: pos.map(p => p.clone()), pinned, constraints })
     }
     for (const fi of fluidInputs) {
       this.fluids.push({
@@ -167,6 +168,49 @@ export class PhysicsSim {
     this.gravityCm = gMps2 * 100
   }
   fluidById(id: string) { return this.fluids.find(f => f.id === id) }
+  grab: { clothId: string; map: Map<number, { offset: THREE.Vector3; weight: number }>; target: THREE.Vector3 } | null = null
+  grabCloth(id: string, pointCm: THREE.Vector3) {
+    const c = this.clothById(id); if (!c) return
+    let nearest = 0, bd = Infinity
+    c.pos.forEach((p, i) => { const d = p.distanceToSquared(pointCm); if (d < bd) { bd = d; nearest = i } })
+    const origin = c.pos[nearest].clone()
+    const map = new Map<number, { offset: THREE.Vector3; weight: number }>()
+    c.pos.forEach((p, i) => {
+      if (c.pinned[i]) return
+      const d = p.distanceTo(origin)
+      if (d < 16) map.set(i, { offset: p.clone().sub(origin), weight: Math.exp(-(d * d) / 128) })
+    })
+    this.grab = { clothId: id, map, target: pointCm.clone() }
+  }
+  moveGrab(pointCm: THREE.Vector3) { if (this.grab) this.grab.target.copy(pointCm) }
+  releaseGrab() { this.grab = null }
+
+  // Barrido de segmento vs OBBs expandidos: impide atravesar solidos aunque un paso salte sobre ellos
+  private sweptPoint(a: THREE.Vector3, b: THREE.Vector3, radius: number) {
+    if (b.y < radius) b.y = radius
+    for (const { col } of this.colliders) {
+      _la.copy(a).sub(col.center).applyQuaternion(col.invQuat)
+      _lb.copy(b).sub(col.center).applyQuaternion(col.invQuat)
+      _sa[0] = _la.x; _sa[1] = _la.y; _sa[2] = _la.z
+      _sb[0] = _lb.x; _sb[1] = _lb.y; _sb[2] = _lb.z
+      _sh[0] = col.half.x + radius; _sh[1] = col.half.y + radius; _sh[2] = col.half.z + radius
+      let tmin = 0, tmax = 1, axis = -1, sign = 1
+      for (let k = 0; k < 3; k++) {
+        const lo = -_sh[k], hi = _sh[k], d = _sb[k] - _sa[k]
+        if (Math.abs(d) < 1e-9) { if (_sa[k] < lo || _sa[k] > hi) { axis = -1; tmin = 2; break } continue }
+        let t1 = (lo - _sa[k]) / d, t2 = (hi - _sa[k]) / d, s = -1
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1 }
+        if (t1 > tmin) { tmin = t1; axis = k; sign = s }
+        tmax = Math.min(tmax, t2)
+        if (tmin > tmax) { axis = -1; break }
+      }
+      if (axis >= 0 && tmin > 0 && tmin <= 1) {
+        _lc.set(_sa[0] + (_sb[0]-_sa[0]) * tmin, _sa[1] + (_sb[1]-_sa[1]) * tmin, _sa[2] + (_sb[2]-_sa[2]) * tmin)
+        _lc.setComponent(axis, sign * (_sh[axis] + 0.01))
+        b.copy(col.center).add(_lc.applyQuaternion(col.quat))
+      }
+    }
+  }
 
   solidBody(id: string) { return this.bodies.get(id) }
   clothById(id: string) { return this.cloths.find(c => c.id === id) }
@@ -294,6 +338,7 @@ export class PhysicsSim {
           f.pos[i].addScaledVector(dlt, 0.5)
         }
         for (const p of f.pos) this.collidePoint(p, f.radiusCm)
+        for (let i = 0; i < f.pos.length; i++) this.sweptPoint(f.prev[i], f.pos[i], f.radiusCm)
       }
       // velocidad desde posiciones (mezclada) + viscosidad XSPH
       for (let i = 0; i < f.pos.length; i++) {
@@ -344,9 +389,12 @@ export class PhysicsSim {
   private stepCloth(h: number) {
     const g = -this.gravityCm * h * h
     for (const c of this.cloths) {
+      for (let i = 0; i < c.pos.length; i++) c.startPos[i].copy(c.pos[i])
       for (let i = 0; i < c.pos.length; i++) {
         if (c.pinned[i]) continue
         const p = c.pos[i], pr = c.prev[i]
+        const ge = this.grab && this.grab.clothId === c.id ? this.grab.map.get(i) : undefined
+        if (ge && this.grab) { pr.copy(p); _grabV.copy(this.grab.target).add(ge.offset); p.lerp(_grabV, ge.weight); continue }
         let vx = (p.x - pr.x) * 0.99, vy = (p.y - pr.y) * 0.99, vz = (p.z - pr.z) * 0.99
         const spd = Math.hypot(vx, vy, vz), maxStepCm = 650 * h
         if (spd > maxStepCm) { const sc = maxStepCm / spd; vx *= sc; vy *= sc; vz *= sc }
@@ -366,6 +414,7 @@ export class PhysicsSim {
         }
         this.collideCloth(c)
       }
+      for (let i = 0; i < c.pos.length; i++) if (!c.pinned[i]) this.sweptPoint(c.startPos[i], c.pos[i], PARTICLE_R)
     }
   }
   private collideClothPairs() {

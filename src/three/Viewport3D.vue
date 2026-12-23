@@ -35,6 +35,10 @@ let simDynamicIds: string[] = []
 let simTelaIds: string[] = []
 let simFluidIds: string[] = []
 let pushDragId: string | null = null
+let clothGrabbing = false
+let lastGizmoKey = ''
+const grabPlane = new THREE.Plane()
+const lastPickPoint = new THREE.Vector3()
 const pushPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 const pushTarget = new THREE.Vector3()
 const fluidInstanced = new Map<string, THREE.InstancedMesh>()
@@ -141,11 +145,14 @@ function isLockedSelected(): boolean {
 function refreshGizmo() {
   if (!gizmo) return
   if (sim) {
-    gizmo.detach(); gizmoHelper.visible = false
+    gizmo.detach(); gizmoHelper.visible = false; lastGizmoKey = ''
     if (selectionBox) { scene.remove(selectionBox); selectionBox.geometry.dispose(); selectionBox = null }
     return
   }
   const obj = selectedObject()
+  const gKey = store.selectedIds.join(',') + '|' + store.mode + '|' + store.snap + '|' + isLockedSelected()
+  if (gKey === lastGizmoKey) return
+  lastGizmoKey = gKey
   const single = obj && store.selectedIds.length === 1 ? store.selectedIds[0] : null
   const isPiece = single ? !!store.pieceById(single) : false
   gizmo.setMode(store.mode === 'scale' && isPiece ? 'translate' : store.mode)
@@ -161,6 +168,7 @@ function refreshGizmo() {
     selectionBox.material.depthTest = false; selectionBox.renderOrder = 10
     scene.add(selectionBox)
   }
+  requestRender()
 }
 function writeback(obj: THREE.Object3D) {
   const id = obj.name
@@ -177,7 +185,9 @@ function pickPieceAt(e: PointerEvent): string | null {
   pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
   raycaster.setFromCamera(pointer, camera)
   const hits = raycaster.intersectObjects([...pieceMeshes.values()], false)
-  return hits.length ? (hits[0].object.userData.pieceId as string) : null
+  if (!hits.length) return null
+  lastPickPoint.copy(hits[0].point)
+  return hits[0].object.userData.pieceId as string
 }
 function updatePushTarget(e: PointerEvent) {
   if (!renderer || !camera) return
@@ -185,13 +195,20 @@ function updatePushTarget(e: PointerEvent) {
   pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
   raycaster.setFromCamera(pointer, camera)
   const pt = new THREE.Vector3()
-  if (raycaster.ray.intersectPlane(pushPlane, pt)) pushTarget.copy(pt)
+  if (raycaster.ray.intersectPlane(clothGrabbing ? grabPlane : pushPlane, pt)) pushTarget.copy(pt)
 }
 function onPointerDown(e: PointerEvent) {
   downX = e.clientX; downY = e.clientY; downT = performance.now()
   if (sim) {
     const id = pickPieceAt(e)
-    if (id && simDynamicIds.includes(id)) {
+    if (id && sim.clothById(id)) {
+      sim.grabCloth(id, lastPickPoint.clone())
+      clothGrabbing = true; controls.enabled = false
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir)
+      grabPlane.setFromNormalAndCoplanarPoint(dir, lastPickPoint)
+      updatePushTarget(e); if (sim.grab) sim.moveGrab(pushTarget.clone())
+      try { renderer!.domElement.setPointerCapture(e.pointerId) } catch {}
+    } else if (id && simDynamicIds.includes(id)) {
       const body = sim.solidBody(id)
       if (body) {
         pushDragId = id; controls.enabled = false
@@ -202,9 +219,10 @@ function onPointerDown(e: PointerEvent) {
     }
   }
 }
-function onPointerMove(e: PointerEvent) { if (pushDragId) updatePushTarget(e) }
+function onPointerMove(e: PointerEvent) { if (pushDragId || clothGrabbing) updatePushTarget(e) }
 function onPointerUp(e: PointerEvent) {
   if (!renderer || !camera) return
+  if (clothGrabbing) { clothGrabbing = false; sim?.releaseGrab(); if (controls) controls.enabled = true; return }
   if (pushDragId) { pushDragId = null; if (controls) controls.enabled = true; return }
   if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6 || performance.now() - downT > 500) return
   const hitId = pickPieceAt(e)
@@ -383,11 +401,12 @@ function updateSimMeshes(dt: number) {
     const b = sim.solidBody(pushDragId)
     if (b) {
       b.wakeUp()
-      const vx = (pushTarget.x / 100 - b.position.x) * 8, vz = (pushTarget.z / 100 - b.position.z) * 8
-      const sp = Math.hypot(vx, vz), sc = sp > 7 ? 7 / sp : 1
+      const vx = (pushTarget.x / 100 - b.position.x) * 6, vz = (pushTarget.z / 100 - b.position.z) * 6
+      const sp = Math.hypot(vx, vz), sc = sp > 5 ? 5 / sp : 1
       b.velocity.x = vx * sc; b.velocity.z = vz * sc; b.velocity.y *= 0.5
     }
   }
+  if (clothGrabbing && sim.grab) sim.moveGrab(pushTarget.clone())
   sim.step(dt)
   if (renderer) renderer.shadowMap.needsUpdate = true
   for (const id of simDynamicIds) {
@@ -492,7 +511,7 @@ defineExpose({ setView, exportSTLAll, exportSTLEach })
 </script>
 <template>
   <div ref="container" class="viewport" :class="{ simming: store.simulating }">
-    <div class="viewport-hud"><span v-if="store.simulating">▶ Simulación activa — Detener aplica posiciones/forma</span><span v-else>Ctrl+clic: multi-selección</span><span>Rueda: zoom · Botón derecho: desplazar</span><span ref="fpsEl" class="fps"></span></div>
+    <div class="viewport-hud"><span v-if="store.simulating">▶ Simulación — arrastra sólidos para empujar/lanzar · jala la tela · Detener aplica todo</span><span v-else>Ctrl+clic: multi-selección</span><span>Rueda: zoom · Botón derecho: desplazar</span><span ref="fpsEl" class="fps"></span></div>
   </div>
 </template>
 <style scoped>
