@@ -1,0 +1,7 @@
+[fmt]
+singleQuote = true
+semi = false
+printWidth = 100
+# bun fmt 1.5.0 con semi = false junta en líneas sueltas los manejadores de eventos de Vue
+# con varias instrucciones (@click="a; b()") y la plantilla deja de compilar
+ignorePatterns = ["**/*.vue"]
